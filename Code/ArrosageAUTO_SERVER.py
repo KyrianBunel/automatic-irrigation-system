@@ -299,7 +299,10 @@ def criteres_meteo(s):
     temp = lire_reel(station.get("temperature"))
     if temp is None:
         temp = lire_reel(web.get("temperature"))
-    connues = [p for p in (lire_reel(station.get("pluie")), lire_reel(web.get("pluie_passee"))) if p is not None]
+    pluie_station = lire_reel(station.get("pluie_48h"))
+    if pluie_station is None:
+        pluie_station = lire_reel(station.get("pluie"))
+    connues = [p for p in (pluie_station, lire_reel(web.get("pluie_passee"))) if p is not None]
     pluie_passee = max(connues) if connues else None
     pluie_prevue = lire_reel(web.get("pluie_prevue"))
 
@@ -402,7 +405,8 @@ def api_etat():
         "station": {
             "temperature": lire_reel(s["station"].get("temperature")),
             "humidite": lire_reel(s["station"].get("humidite")),
-            "pluie": lire_reel(s["station"].get("pluie")),
+            "pluie": lire_reel(s["station"].get("pluie_24h", s["station"].get("pluie"))),
+            "pluie_libelle": "Pluie 24 h" if "pluie_24h" in s["station"] else "Pluie 1 h",
             "batterie": lire_entier(s["station"].get("batterie_pourcent")),
             "horodatage": s["station"].get("horodatage"),
         },

@@ -295,7 +295,11 @@ class Controleur:
         temperature = self.valeur_station("temperature")
         if temperature is None:
             temperature = self.meteo_web.get("temperature")
-        pluie_passee = pluie_recente(self.valeur_station("pluie"), self.meteo_web.get("pluie_passee"))
+        # Nouvelle station : cumul sur 48 h (comparable à Open-Meteo) ; ancienne : dernière heure
+        pluie_station = self.valeur_station("pluie_48h")
+        if pluie_station is None:
+            pluie_station = self.valeur_station("pluie")
+        pluie_passee = pluie_recente(pluie_station, self.meteo_web.get("pluie_passee"))
         return temperature, pluie_passee, self.meteo_web.get("pluie_prevue")
 
     # --- Boucle principale --------------------------------------------------
@@ -507,6 +511,9 @@ def publier_decouverte_ha(client, nb_zones):
         "pression": ("pression", "Pression atmosphérique", "hPa", "atmospheric_pressure"),
         "luminosite": ("luminosite", "Luminosité", "lx", "illuminance"),
         "pluie": ("pluie", "Pluie (dernière heure)", "mm", "precipitation"),
+        "pluie_24h": ("pluie_24h", "Pluie (24 h)", "mm", "precipitation"),
+        "pluie_48h": ("pluie_48h", "Pluie (48 h)", "mm", "precipitation"),
+        "rssi": ("rssi", "Signal radio station", "dBm", "signal_strength"),
         "battery_voltage": ("batterie_tension", "Tension batterie météo", "V", "voltage"),
         "battery_percent": ("batterie_pourcent", "Batterie météo", "%", "battery"),
     }
@@ -516,7 +523,7 @@ def publier_decouverte_ha(client, nb_zones):
             "state_topic": commun.TOPIC_METEO + topic,
             "unit_of_measurement": unite,
             "device_class": classe,
-            "expire_after": 3 * 3600,  # « indisponible » si la station se tait 3 h
+            "expire_after": 4 * 3600,  # « indisponible » si la station se tait 4 h (1 envoi / 3 h batterie faible)
             "unique_id": f"station_meteo_{cle}",
             "device": station,
         }), retain=True)

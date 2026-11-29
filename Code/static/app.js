@@ -246,7 +246,7 @@
     const cases = [
       [nombre(s.temperature, 1) + "°", "Temp."],
       [s.humidite === null ? "—" : Math.round(s.humidite) + " %", "Humidité"],
-      [nombre(s.pluie, 1) + " mm", "Pluie 1 h"],
+      [nombre(s.pluie, 1) + " mm", s.pluie_libelle || "Pluie"],
       [s.batterie === null ? "—" : s.batterie + " %", "Batterie"],
     ];
     const dl = $("meteo");
