@@ -41,6 +41,8 @@ DEFAUTS = {
         "meteo_station_valide_h": 2,
     },
     "serie": {"port": "/dev/ttyUSB0", "vitesse": 115200},
+    # Pluviomètre à auget : pluie par basculement (0,28 mm pour le DFRobot SEN0575, à vérifier)
+    "station": {"mm_par_basculement": 0.28},
 }
 
 # --- Topics MQTT ---------------------------------------------------------------

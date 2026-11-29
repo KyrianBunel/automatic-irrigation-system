@@ -13,3 +13,4 @@ CODE_ESP_CLIENT_copie/
 __pycache__/
 *.pyc
 *.log
+Code/etat_pluie.json

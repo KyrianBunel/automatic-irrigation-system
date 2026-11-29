@@ -59,6 +59,46 @@ Les fichiers d'origine sont dans `_sauvegarde_avant_modifs_2026-11-24/`. Le toke
 - **Technique** : la page appelle `/api/etat` toutes les 3 s, et les commandes passent en JSON avec un jeton anti-CSRF. La logique publie la zone en cours et son heure de fin sur `arrosage/info/en_cours`.
 - **Si `config.json` existe déjà** (installation antérieure), ajoute `"cle_secrete"` dans la section `web`, sinon les sessions dépendent du mot de passe.
 
+## Station météo basse consommation (29/11/2026)
+
+### Ce qui change
+- **La radio est mise en veille après chaque émission.** Avant, après un envoi réussi, elle restait en attente pendant tout le sommeil (de l'ordre de 0,6 mA en permanence) : c'était probablement la plus grosse consommation.
+- **Capteurs** : le BME280 et le LTR390 sont alimentés par **Vext** et coupés entre deux mesures.
+- **Pluviomètre** : l'auget est branché directement sur la CubeCell. Chaque basculement est compté par interruption, sans quitter la veille. Le premier basculement après 1 h sans pluie déclenche un **envoi immédiat** (« début de pluie »).
+- **Trame** : binaire, 22 octets au lieu d'environ 90 caractères (émission environ 4 fois plus courte), avec un numéro pour repérer les trames perdues.
+- **Rythme d'envoi selon la batterie** :
+
+  | Tension batterie | Fréquence |
+  |---|---|
+  | 3,9 V ou plus | toutes les 15 min |
+  | 3,6 V ou plus | toutes les 30 min |
+  | 3,4 V ou plus | toutes les heures |
+  | Moins de 3,4 V | toutes les 3 h, batterie seule |
+
+- **Temps d'éveil** : plus de `delay(1000)` ni d'affichage série en fonctionnement normal (`DEBUG 0`).
+
+### Câblage à modifier
+1. **Capteurs BME280 et LTR390** : déplace leur fil d'alimentation de **3V3** vers **Vext**. Si tu ne veux pas toucher au câblage, mets `CAPTEURS_SUR_VEXT` à `0` dans le sketch : les capteurs resteront alimentés, mais les autres économies restent valables.
+2. **Pluviomètre** : débranche l'auget du module DFRobot et relie ses deux fils à **GPIO1** et à **GND** de la CubeCell. Le module DFRobot n'est plus utilisé.
+   - La CubeCell active sa résistance de tirage interne, il n'y a rien à ajouter.
+   - Si l'auget peut rester au repos avec l'interrupteur fermé (aimant arrêté en face), il y aura une petite consommation permanente. Dans ce cas, mets plutôt une résistance de 1 MΩ entre GPIO1 et 3V3.
+3. **Ne pas utiliser GPIO6 ni GPIO7** : ce sont Vext et la mesure de la batterie.
+
+### Après le flash
+- **Flasher les deux CubeCell** : la station (`Weather_Station.ino`) et le récepteur branché sur le Pi (`Weather_station_Receive.ino`). Le récepteur continue d'accepter l'ancienne trame texte.
+- **Étalonner le pluviomètre** : 0,28 mm par basculement par défaut (`station.mm_par_basculement` dans `config.json`). Pour vérifier, verse lentement un volume connu et compte les basculements : pluie (mm) = volume (ml) × 1000 / surface d'entonnoir (mm²).
+- **Température** : l'ancien code retirait 2 °C, sans doute parce que le capteur, toujours allumé, chauffait. La correction est remise à 0 (`CORRECTION_TEMPERATURE`) : compare avec un thermomètre de référence et ajuste.
+- **Puissance radio** : si le récepteur affiche un `rssi` supérieur à −90 dBm, baisse `TX_OUTPUT_POWER` (10, puis 6).
+- **Vérifier les gains** : mesure le courant en sommeil avec un multimètre en série sur la batterie, calibre µA.
+
+### Côté Raspberry Pi
+- `gestion_serie.py` calcule la pluie à partir du cumul de basculements et publie `pluie` (1 h), `pluie_24h`, `pluie_48h`, `rssi` et un événement `debut_pluie`. L'historique est gardé dans `etat_pluie.json`, il survit donc aux redémarrages.
+- Le mode Météo compare maintenant la pluie des 48 h de la station à celle d'Open-Meteo. Avant, il ne regardait que la dernière heure.
+- Home Assistant reçoit trois nouveaux capteurs : pluie 24 h, pluie 48 h et signal radio.
+
+### Pas fait
+- **Watchdog interne de la CubeCell** : dans la bibliothèque, il redémarre la carte s'il n'est pas « nourri » toutes les quelques secondes, y compris pendant la veille profonde. Il est donc incompatible avec 15 minutes de sommeil, sauf en mode auto-nourri, qui ne protège plus contre un blocage.
+
 ## Changements de comportement à connaître
 - La pluie « prévue » couvre aujourd'hui et demain. Avant, elle couvrait demain et après-demain.
 - Si les données météo manquent (station muette et Open-Meteo injoignable), le mode AUTO **n'arrose pas** et l'indique.

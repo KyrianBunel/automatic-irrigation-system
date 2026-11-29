@@ -30,5 +30,8 @@
   "serie": {
     "port": "/dev/ttyUSB0",
     "vitesse": 115200
+  },
+  "station": {
+    "mm_par_basculement": 0.28
   }
 }

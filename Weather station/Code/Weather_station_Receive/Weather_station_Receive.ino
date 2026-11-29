@@ -1,88 +1,89 @@
-/* Heltec Automation Receive communication test example
+/*
+ * Récepteur LoRa de la station météo (CubeCell branchée en USB sur le Raspberry Pi)
  *
- * Function:
- * 1. Receive the same frequency band lora signal program
- * 
- * 
- * this project also realess in GitHub:
- * https://github.com/HelTecAutomation/ASR650x-Arduino
- * */
+ * Reçoit la trame binaire de la station (version 2) et l'écrit sur le port série
+ * sous forme d'une ligne lisible par gestion_serie.py, avec des valeurs entières :
+ *
+ *   METEO v=2 seq=12 motif=1 capteurs=3 t=2134 h=5520 p=10132 lux=1234 basc=42 batt=3952 rssi=-80 snr=7
+ *
+ *   t   : température en °C x 100      h  : humidité en % x 100
+ *   p   : pression en hPa x 10         basc : cumul des basculements du pluviomètre
+ *   batt: tension batterie en mV       motif : 0 démarrage, 1 périodique, 2 début de pluie
+ *   capteurs : bit 1 = BME280 valide, bit 2 = LTR390 valide
+ *
+ * Les trames texte de l'ancienne station sont toujours retransmises telles quelles.
+ */
 
 #include "LoRaWan_APP.h"
 #include "Arduino.h"
-#include "CubeCell_NeoPixel.h"
 
-/*
- * set LoraWan_RGB to 1,the RGB active in loraWan
- * RGB red means sending;
- * RGB green means received done;
- */
-#define RF_FREQUENCY 868000000  // Hz
-
-#define TX_OUTPUT_POWER 14  // dBm
-
-#define LORA_BANDWIDTH 0         // [0: 125 kHz, \
-                                 //  1: 250 kHz, \
-                                 //  2: 500 kHz, \
-                                 //  3: Reserved]
-#define LORA_SPREADING_FACTOR 7  // [SF7..SF12]
-#define LORA_CODINGRATE 1        // [1: 4/5, \
-                                 //  2: 4/6, \
-                                 //  3: 4/7, \
-                                 //  4: 4/8]
-#define LORA_PREAMBLE_LENGTH 8   // Same for Tx and Rx
-#define LORA_SYMBOL_TIMEOUT 0    // Symbols
+#define RF_FREQUENCY 868000000      // Hz
+#define LORA_BANDWIDTH 0            // 125 kHz
+#define LORA_SPREADING_FACTOR 7
+#define LORA_CODINGRATE 1           // 4/5
+#define LORA_PREAMBLE_LENGTH 8
+#define LORA_SYMBOL_TIMEOUT 0
 #define LORA_FIX_LENGTH_PAYLOAD_ON false
 #define LORA_IQ_INVERSION_ON false
+#define BUFFER_SIZE 128
 
+// --- Trame binaire : identique à Weather_Station.ino ---
+#define TRAME_MAGIC 0x57
+#define TRAME_VERSION 2
 
-#define RX_TIMEOUT_VALUE 1000
-#define BUFFER_SIZE 128  // la trame de la station fait ~90 caractères : 80 provoquait un débordement
-
-char txpacket[BUFFER_SIZE];
-char rxpacket[BUFFER_SIZE];
+typedef struct __attribute__((packed)) {
+  uint8_t magic;
+  uint8_t version;
+  uint8_t motif;
+  uint8_t capteurs;
+  uint16_t seq;
+  int16_t temperature_c100;
+  uint16_t humidite_c100;
+  uint16_t pression_d10;
+  uint32_t lux;
+  uint32_t basculements;
+  uint16_t batterie_mv;
+} Trame;
 
 static RadioEvents_t RadioEvents;
+char rxpacket[BUFFER_SIZE];
+volatile bool lora_idle = true;
 
-int16_t txNumber;
+void OnRxDone(uint8_t *payload, uint16_t size, int16_t rssi, int8_t snr) {
+  Radio.Sleep();
 
-int16_t rssi, rxSize;
-
-bool lora_idle = true;
+  if (size == sizeof(Trame) && payload[0] == TRAME_MAGIC && payload[1] == TRAME_VERSION) {
+    Trame t;
+    memcpy(&t, payload, sizeof(t));
+    Serial.printf("METEO v=%u seq=%u motif=%u capteurs=%u t=%d h=%u p=%u lux=%lu basc=%lu batt=%u rssi=%d snr=%d\r\n",
+                  t.version, t.seq, t.motif, t.capteurs, t.temperature_c100, t.humidite_c100,
+                  t.pression_d10, (unsigned long)t.lux, (unsigned long)t.basculements,
+                  t.batterie_mv, rssi, snr);
+  } else {
+    // Ancienne station (trame texte) ou paquet inconnu
+    if (size >= BUFFER_SIZE) size = BUFFER_SIZE - 1;  // protège contre un paquet trop long
+    memcpy(rxpacket, payload, size);
+    rxpacket[size] = '\0';
+    Serial.printf("%s, RSSI: %d, length: %d\r\n", rxpacket, rssi, size);
+  }
+  lora_idle = true;
+}
 
 void setup() {
   Serial.begin(115200);
 
-  txNumber = 0;
-  rssi = 0;
-
   RadioEvents.RxDone = OnRxDone;
   Radio.Init(&RadioEvents);
   Radio.SetChannel(RF_FREQUENCY);
-
   Radio.SetRxConfig(MODEM_LORA, LORA_BANDWIDTH, LORA_SPREADING_FACTOR,
                     LORA_CODINGRATE, 0, LORA_PREAMBLE_LENGTH,
                     LORA_SYMBOL_TIMEOUT, LORA_FIX_LENGTH_PAYLOAD_ON,
                     0, true, 0, 0, LORA_IQ_INVERSION_ON, true);
 }
 
-
-
 void loop() {
   if (lora_idle) {
     lora_idle = false;
-    Radio.Rx(0);
+    Radio.Rx(0);  // écoute continue (le récepteur est alimenté par l'USB du Raspberry Pi)
   }
-}
-
-void OnRxDone(uint8_t *payload, uint16_t size, int16_t rssi, int8_t snr) {
-  rssi = rssi;
-  if (size >= BUFFER_SIZE) size = BUFFER_SIZE - 1;  // protège contre un paquet trop long
-  rxSize = size;
-  memcpy(rxpacket, payload, size);
-  rxpacket[size] = '\0';
-  Radio.Sleep();
-  //Serial.println(rxpacket);
-  Serial.printf("%s, RSSI: %d, length: %d\r\n", rxpacket, rssi, rxSize);
-  lora_idle = true;
 }
